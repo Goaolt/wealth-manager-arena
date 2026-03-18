@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ASSETS, MonthSnapshot, PortfolioAllocation, RiskProfile } from '../types';
 import { runFullSimulation } from '../engine';
+import { simulateMarket } from '../api';
 
 interface Props {
   profile: RiskProfile;
@@ -32,15 +33,29 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
   const [speed, setSpeed] = useState<'slow' | 'normal' | 'fast'>('normal');
   const [paused, setPaused] = useState(false);
   const [activeEvent, setActiveEvent] = useState<MonthSnapshot['event'] | null>(null);
+  const [loading, setLoading] = useState(true);
   const fullHistory = useRef<MonthSnapshot[]>([]);
   const timerRef = useRef<number>(0);
 
   const TOTAL_MONTHS = 36;
 
   useEffect(() => {
-    fullHistory.current = runFullSimulation(allocation, startingCapital, TOTAL_MONTHS);
-    setHistory([fullHistory.current[0]]);
-    setCurrentIndex(0);
+    // Try n8n backend first, fallback to local engine
+    setLoading(true);
+    simulateMarket(allocation, startingCapital, TOTAL_MONTHS)
+      .then(data => {
+        fullHistory.current = data.history;
+        setHistory([data.history[0]]);
+        setCurrentIndex(0);
+        setLoading(false);
+      })
+      .catch(() => {
+        // Fallback to local simulation engine
+        fullHistory.current = runFullSimulation(allocation, startingCapital, TOTAL_MONTHS);
+        setHistory([fullHistory.current[0]]);
+        setCurrentIndex(0);
+        setLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -65,6 +80,12 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
   }, [currentIndex, paused, speed]);
 
   const current = history[history.length - 1];
+  if (loading) return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="simulation" style={{ textAlign: 'center', padding: '60px 20px' }}>
+      <h2>Connecting to n8n simulation engine...</h2>
+      <p style={{ color: '#9ca3af', marginTop: 8 }}>Running market simulation on n8n.luciq.ch</p>
+    </motion.div>
+  );
   if (!current) return null;
 
   const yearMonth = (m: number) => {

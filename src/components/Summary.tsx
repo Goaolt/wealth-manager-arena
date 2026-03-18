@@ -1,6 +1,8 @@
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { ASSETS, MonthSnapshot, PortfolioAllocation, RiskProfile, TradeAction } from '../types';
+import { ASSETS, MonthSnapshot, PortfolioAllocation, RiskProfile, ScoreBreakdown, TradeAction } from '../types';
 import { calculateScore } from '../engine';
+import { calculateScore as calculateScoreRemote } from '../api';
 
 interface Props {
   profile: RiskProfile;
@@ -12,7 +14,26 @@ interface Props {
 }
 
 export function Summary({ profile, allocation, history, trades, startingCapital, onPlayAgain }: Props) {
-  const score = calculateScore(allocation, history, trades, profile, startingCapital);
+  // Calculate locally first for instant display, then try n8n backend
+  const localScore = calculateScore(allocation, history, trades, profile, startingCapital);
+  const [score, setScore] = useState<ScoreBreakdown>(localScore);
+
+  useEffect(() => {
+    calculateScoreRemote(allocation, history, trades, profile, startingCapital)
+      .then(remoteScore => {
+        setScore({
+          totalReturn: remoteScore.totalReturn,
+          diversificationScore: remoteScore.diversificationScore,
+          patienceScore: remoteScore.patienceScore,
+          riskAlignmentScore: remoteScore.riskAlignmentScore,
+          totalScore: remoteScore.totalScore,
+          grade: remoteScore.grade,
+          lessons: remoteScore.lessons,
+        });
+      })
+      .catch(() => { /* keep local score */ });
+  }, []);
+
   const finalValue = history[history.length - 1]?.portfolioValue ?? startingCapital;
 
   const gradeColors: Record<string, string> = {

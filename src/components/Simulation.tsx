@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ASSETS, MonthSnapshot, PortfolioAllocation, RiskProfile } from '../types';
+import { ASSETS, AssetClass, MonthSnapshot, PortfolioAllocation, RiskProfile, TradeAction } from '../types';
 import { runFullSimulation } from '../engine';
 import { simulateMarket } from '../api';
 
@@ -8,7 +8,7 @@ interface Props {
   profile: RiskProfile;
   allocation: PortfolioAllocation;
   startingCapital: number;
-  onComplete: (history: MonthSnapshot[]) => void;
+  onComplete: (history: MonthSnapshot[], trades: TradeAction[]) => void;
 }
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -34,13 +34,17 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
   const [paused, setPaused] = useState(false);
   const [activeEvent, setActiveEvent] = useState<MonthSnapshot['event'] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showTradePanel, setShowTradePanel] = useState(false);
+  const [trades, setTrades] = useState<TradeAction[]>([]);
+  const [tradeFrom, setTradeFrom] = useState<AssetClass | ''>('');
+  const [tradeTo, setTradeTo] = useState<AssetClass | ''>('');
+  const [tradePercent, setTradePercent] = useState(25);
   const fullHistory = useRef<MonthSnapshot[]>([]);
   const timerRef = useRef<number>(0);
 
   const TOTAL_MONTHS = 36;
 
   useEffect(() => {
-    // Try n8n backend first, fallback to local engine
     setLoading(true);
     simulateMarket(allocation, startingCapital, TOTAL_MONTHS)
       .then(data => {
@@ -50,7 +54,6 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
         setLoading(false);
       })
       .catch(() => {
-        // Fallback to local simulation engine
         fullHistory.current = runFullSimulation(allocation, startingCapital, TOTAL_MONTHS);
         setHistory([fullHistory.current[0]]);
         setCurrentIndex(0);
@@ -59,7 +62,7 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
   }, []);
 
   useEffect(() => {
-    if (paused || currentIndex >= TOTAL_MONTHS) return;
+    if (paused || currentIndex >= TOTAL_MONTHS || showTradePanel) return;
 
     const speeds = { slow: 800, normal: 400, fast: 100 };
     timerRef.current = window.setTimeout(() => {
@@ -72,12 +75,12 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
 
       if (nextSnapshot.event) {
         setActiveEvent(nextSnapshot.event);
-        setPaused(true); // Pause on events for player to read
+        setPaused(true);
       }
     }, speeds[speed]);
 
     return () => clearTimeout(timerRef.current);
-  }, [currentIndex, paused, speed]);
+  }, [currentIndex, paused, speed, showTradePanel]);
 
   const current = history[history.length - 1];
   if (loading) return (
@@ -98,10 +101,68 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
   const isUp = returnPct >= 0;
   const isDone = currentIndex >= TOTAL_MONTHS;
 
-  // Chart: simplified bar chart of portfolio value over time
   const maxVal = Math.max(...history.map(h => h.portfolioValue), startingCapital * 1.5);
   const minVal = Math.min(...history.map(h => h.portfolioValue), startingCapital * 0.5);
   const range = maxVal - minVal;
+
+  // Get assets that have value > 0 right now
+  const activeAssets = ASSETS.filter(a => (current.assetValues[a.id] || 0) > 10);
+
+  function handleOpenTrade() {
+    setPaused(true);
+    setShowTradePanel(true);
+    setTradeFrom('');
+    setTradeTo('');
+    setTradePercent(25);
+  }
+
+  function handleExecuteTrade() {
+    if (!tradeFrom || !tradeTo || tradeFrom === tradeTo) return;
+    const fromValue = current.assetValues[tradeFrom] || 0;
+    const moveAmount = fromValue * (tradePercent / 100);
+    if (moveAmount < 1) return;
+
+    // Record the trade
+    const trade: TradeAction = {
+      month: current.month,
+      type: 'rebalance',
+      from: tradeFrom,
+      to: tradeTo,
+      amount: moveAmount,
+    };
+    setTrades(prev => [...prev, trade]);
+
+    // Apply trade to all future snapshots in fullHistory
+    for (let i = currentIndex; i < fullHistory.current.length; i++) {
+      const snap = fullHistory.current[i];
+      const fromVal = snap.assetValues[tradeFrom] || 0;
+      const toVal = snap.assetValues[tradeTo] || 0;
+      // Scale the move proportionally based on current month's ratio
+      const ratio = i === currentIndex ? 1 : (snap.assetValues[tradeFrom] || 0) / Math.max(1, fromValue);
+      const scaledMove = i === currentIndex ? moveAmount : moveAmount * ratio;
+      snap.assetValues[tradeFrom] = Math.max(0, fromVal - scaledMove);
+      snap.assetValues[tradeTo] = toVal + scaledMove;
+      snap.portfolioValue = ASSETS.reduce((sum, a) => sum + (snap.assetValues[a.id] || 0), 0);
+    }
+
+    // Update current history display
+    setHistory(prev => {
+      const updated = [...prev];
+      const last = { ...updated[updated.length - 1] };
+      last.assetValues = { ...fullHistory.current[currentIndex].assetValues };
+      last.portfolioValue = fullHistory.current[currentIndex].portfolioValue;
+      updated[updated.length - 1] = last;
+      return updated;
+    });
+
+    setShowTradePanel(false);
+    setPaused(false);
+  }
+
+  function handleCancelTrade() {
+    setShowTradePanel(false);
+    if (!activeEvent) setPaused(false);
+  }
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="simulation">
@@ -117,7 +178,7 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
 
       {/* Event popup */}
       <AnimatePresence>
-        {activeEvent && paused && (
+        {activeEvent && paused && !showTradePanel && (
           <motion.div
             className="event-popup"
             initial={{ opacity: 0, scale: 0.8 }}
@@ -128,13 +189,123 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
               <span className="event-emoji">{activeEvent.emoji}</span>
               <h3>{activeEvent.title}</h3>
               <p>{activeEvent.description}</p>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => { setActiveEvent(null); setPaused(false); }}
+                >
+                  Continue →
+                </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => { setActiveEvent(null); handleOpenTrade(); }}
+                >
+                  📊 Trade
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Trade Panel */}
+      <AnimatePresence>
+        {showTradePanel && (
+          <motion.div
+            className="trade-panel"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+          >
+            <h3>📊 Trade Assets</h3>
+            <p className="trade-hint">Move funds between your asset classes. Frequent trading reduces your patience score!</p>
+
+            <div className="trade-selectors">
+              <div className="trade-select-group">
+                <label>Sell from:</label>
+                <div className="trade-asset-buttons">
+                  {activeAssets.map(asset => (
+                    <button
+                      key={asset.id}
+                      className={`trade-asset-btn ${tradeFrom === asset.id ? 'selected' : ''}`}
+                      onClick={() => setTradeFrom(asset.id)}
+                      style={tradeFrom === asset.id ? { borderColor: asset.color, backgroundColor: asset.color + '22' } : {}}
+                    >
+                      <span>{asset.emoji}</span>
+                      <span className="trade-asset-label">{asset.label}</span>
+                      <span className="trade-asset-value">
+                        CHF {(current.assetValues[asset.id] || 0).toLocaleString('de-CH', { maximumFractionDigits: 0 })}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="trade-select-group">
+                <label>Buy into:</label>
+                <div className="trade-asset-buttons">
+                  {ASSETS.filter(a => a.id !== tradeFrom).map(asset => (
+                    <button
+                      key={asset.id}
+                      className={`trade-asset-btn ${tradeTo === asset.id ? 'selected' : ''}`}
+                      onClick={() => setTradeTo(asset.id)}
+                      style={tradeTo === asset.id ? { borderColor: asset.color, backgroundColor: asset.color + '22' } : {}}
+                    >
+                      <span>{asset.emoji}</span>
+                      <span className="trade-asset-label">{asset.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="trade-amount-group">
+                <label>Amount: {tradePercent}% of {tradeFrom ? ASSETS.find(a => a.id === tradeFrom)?.label : '...'}</label>
+                {tradeFrom && (
+                  <span className="trade-amount-value">
+                    ≈ CHF {((current.assetValues[tradeFrom as AssetClass] || 0) * tradePercent / 100).toLocaleString('de-CH', { maximumFractionDigits: 0 })}
+                  </span>
+                )}
+                <input
+                  type="range"
+                  min={10}
+                  max={100}
+                  step={5}
+                  value={tradePercent}
+                  onChange={e => setTradePercent(Number(e.target.value))}
+                  className="trade-slider"
+                />
+                <div className="trade-quick-amounts">
+                  {[25, 50, 75, 100].map(pct => (
+                    <button
+                      key={pct}
+                      className={`btn btn-small ${tradePercent === pct ? 'active' : ''}`}
+                      onClick={() => setTradePercent(pct)}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="trade-actions">
               <button
                 className="btn btn-primary"
-                onClick={() => { setActiveEvent(null); setPaused(false); }}
+                onClick={handleExecuteTrade}
+                disabled={!tradeFrom || !tradeTo || tradeFrom === tradeTo}
               >
-                Continue →
+                Execute Trade
+              </button>
+              <button className="btn btn-secondary" onClick={handleCancelTrade}>
+                Cancel
               </button>
             </div>
+
+            {trades.length > 0 && (
+              <div className="trade-history">
+                <span className="trade-count">Trades this round: {trades.length}</span>
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -180,7 +351,7 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
 
       {/* Asset breakdown */}
       <div className="sim-assets">
-        {ASSETS.filter(a => (allocation[a.id] || 0) > 0).map(asset => {
+        {ASSETS.filter(a => (allocation[a.id] || 0) > 0 || (current.assetValues[a.id] || 0) > 0).map(asset => {
           const val = current.assetValues[asset.id] || 0;
           const ret = current.returns[asset.id] || 0;
           return (
@@ -217,11 +388,16 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
               className="btn btn-small"
               onClick={() => setPaused(!paused)}
             >{paused ? '▶️ Resume' : '⏸️ Pause'}</button>
+            <button
+              className="btn btn-small btn-trade"
+              onClick={handleOpenTrade}
+              disabled={showTradePanel}
+            >📊 Trade</button>
           </>
         ) : (
           <motion.button
             className="btn btn-primary btn-large"
-            onClick={() => onComplete(fullHistory.current)}
+            onClick={() => onComplete(fullHistory.current, trades)}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             initial={{ opacity: 0, y: 20 }}
@@ -241,7 +417,10 @@ export function Simulation({ allocation, startingCapital, onComplete }: Props) {
             style={{ backgroundColor: PHASE_COLORS[current.phase] }}
           />
         </div>
-        <span className="progress-label">Month {currentIndex} of {TOTAL_MONTHS} (3 years)</span>
+        <span className="progress-label">
+          Month {currentIndex} of {TOTAL_MONTHS} (3 years)
+          {trades.length > 0 && ` · ${trades.length} trade${trades.length > 1 ? 's' : ''}`}
+        </span>
       </div>
     </motion.div>
   );

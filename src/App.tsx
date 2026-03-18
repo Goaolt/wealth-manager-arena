@@ -6,7 +6,7 @@ import { ProfileReveal } from './components/ProfileReveal';
 import { PortfolioBuilder } from './components/PortfolioBuilder';
 import { Simulation } from './components/Simulation';
 import { Summary } from './components/Summary';
-import { GameState, MonthSnapshot, PortfolioAllocation, RiskProfile } from './types';
+import { GameState, MonthSnapshot, PortfolioAllocation, RiskProfile, TradeAction } from './types';
 import './App.css';
 
 function App() {
@@ -43,8 +43,8 @@ function App() {
     setGame(g => ({ ...g, allocation, phase: 'simulation' }));
   }
 
-  function handleSimulationComplete(history: MonthSnapshot[]) {
-    setGame(g => ({ ...g, history, phase: 'summary' }));
+  function handleSimulationComplete(history: MonthSnapshot[], trades: TradeAction[]) {
+    setGame(g => ({ ...g, history, trades, phase: 'summary' }));
   }
 
   function handlePlayAgain() {

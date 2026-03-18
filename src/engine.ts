@@ -6,65 +6,58 @@ import {
 
 // ── Market Event Generator ──────────────────────────────
 
-const MARKET_SCENARIOS: MarketEvent[] = [
-  {
-    month: 3, phase: 'bull', title: 'Tech Boom', emoji: '💻',
+const EVENT_TEMPLATES: Omit<MarketEvent, 'month'>[] = [
+  { phase: 'bull', title: 'Tech Boom', emoji: '💻',
     description: 'A new wave of tech innovation drives markets up. Stocks and crypto soar!',
-    multipliers: { stocks: 1.8, bonds: 0.8, etfs: 1.4, 'real-estate': 1.1, cash: 1.0, crypto: 2.5 },
-  },
-  {
-    month: 6, phase: 'stable', title: 'Steady Quarter', emoji: '📋',
+    multipliers: { stocks: 1.8, bonds: 0.8, etfs: 1.4, 'real-estate': 1.1, cash: 1.0, crypto: 2.5 } },
+  { phase: 'stable', title: 'Steady Quarter', emoji: '📋',
     description: 'Markets take a breather. Everything moves as expected.',
-    multipliers: { stocks: 1.0, bonds: 1.0, etfs: 1.0, 'real-estate': 1.0, cash: 1.0, crypto: 1.0 },
-  },
-  {
-    month: 10, phase: 'correction', title: 'Market Jitters', emoji: '😰',
+    multipliers: { stocks: 1.0, bonds: 1.0, etfs: 1.0, 'real-estate': 1.0, cash: 1.0, crypto: 1.0 } },
+  { phase: 'correction', title: 'Market Jitters', emoji: '😰',
     description: 'Rising interest rates cause a correction. Risky assets dip 10-20%.',
-    multipliers: { stocks: 0.6, bonds: 1.2, etfs: 0.7, 'real-estate': 0.9, cash: 1.0, crypto: 0.4 },
-  },
-  {
-    month: 14, phase: 'bear', title: 'Global Recession', emoji: '🐻',
+    multipliers: { stocks: 0.6, bonds: 1.2, etfs: 0.7, 'real-estate': 0.9, cash: 1.0, crypto: 0.4 } },
+  { phase: 'bear', title: 'Global Recession', emoji: '🐻',
     description: 'Economic downturn hits hard. Most assets decline. Cash and bonds hold steady.',
-    multipliers: { stocks: 0.4, bonds: 1.3, etfs: 0.5, 'real-estate': 0.7, cash: 1.0, crypto: 0.3 },
-  },
-  {
-    month: 18, phase: 'bear', title: 'Panic Selling', emoji: '📉',
+    multipliers: { stocks: 0.4, bonds: 1.3, etfs: 0.5, 'real-estate': 0.7, cash: 1.0, crypto: 0.3 } },
+  { phase: 'bear', title: 'Panic Selling', emoji: '📉',
     description: 'Fear spreads. Headlines scream doom. Many investors panic and sell at the bottom.',
-    multipliers: { stocks: 0.5, bonds: 1.1, etfs: 0.6, 'real-estate': 0.8, cash: 1.0, crypto: 0.2 },
-  },
-  {
-    month: 22, phase: 'recovery', title: 'Signs of Recovery', emoji: '🌱',
+    multipliers: { stocks: 0.5, bonds: 1.1, etfs: 0.6, 'real-estate': 0.8, cash: 1.0, crypto: 0.2 } },
+  { phase: 'recovery', title: 'Signs of Recovery', emoji: '🌱',
     description: 'Green shoots appear. Patient investors start to see rebounds.',
-    multipliers: { stocks: 1.5, bonds: 0.9, etfs: 1.3, 'real-estate': 1.2, cash: 1.0, crypto: 1.8 },
-  },
-  {
-    month: 28, phase: 'bull', title: 'Bull Run Returns', emoji: '🐂',
+    multipliers: { stocks: 1.5, bonds: 0.9, etfs: 1.3, 'real-estate': 1.2, cash: 1.0, crypto: 1.8 } },
+  { phase: 'bull', title: 'Bull Run Returns', emoji: '🐂',
     description: 'Markets roar back. Those who held through the crash are rewarded handsomely.',
-    multipliers: { stocks: 2.0, bonds: 0.7, etfs: 1.6, 'real-estate': 1.3, cash: 1.0, crypto: 3.0 },
-  },
-  {
-    month: 33, phase: 'stable', title: 'New Normal', emoji: '🏖️',
+    multipliers: { stocks: 2.0, bonds: 0.7, etfs: 1.6, 'real-estate': 1.3, cash: 1.0, crypto: 3.0 } },
+  { phase: 'stable', title: 'New Normal', emoji: '🏖️',
     description: 'Markets stabilize at new highs. A calm period for reflection.',
-    multipliers: { stocks: 1.1, bonds: 1.0, etfs: 1.1, 'real-estate': 1.1, cash: 1.0, crypto: 1.2 },
-  },
+    multipliers: { stocks: 1.1, bonds: 1.0, etfs: 1.1, 'real-estate': 1.1, cash: 1.0, crypto: 1.2 } },
 ];
 
-function getPhaseForMonth(month: number): { phase: MarketPhase; event?: MarketEvent } {
-  // Find the most recent event
-  let activeEvent: MarketEvent | undefined;
-  for (const event of MARKET_SCENARIOS) {
-    if (month >= event.month && month < event.month + 4) {
-      activeEvent = event;
+function randomizeEventMonths(templates: Omit<MarketEvent, 'month'>[], totalMonths: number): MarketEvent[] {
+  const events: MarketEvent[] = [];
+  const spacing = Math.floor(totalMonths / templates.length);
+  for (let i = 0; i < templates.length; i++) {
+    const base = i * spacing + 1;
+    const jitter = Math.floor(Math.random() * Math.max(1, spacing - 2));
+    const month = Math.min(base + jitter, totalMonths - 1);
+    events.push({ ...templates[i], month });
+  }
+  events.sort((a, b) => a.month - b.month);
+  return events;
+}
+
+function getPhaseForMonth(month: number, events: MarketEvent[], totalMonths: number): { phase: MarketPhase; event?: MarketEvent } {
+  for (const event of events) {
+    if (month >= event.month && month < event.month + 3) {
+      return { phase: event.phase, event };
     }
   }
-  if (activeEvent) return { phase: activeEvent.phase, event: activeEvent };
-
-  // Default phases between events
-  if (month < 3) return { phase: 'stable' };
-  if (month < 10) return { phase: 'bull' };
-  if (month < 18) return { phase: 'correction' };
-  if (month < 22) return { phase: 'bear' };
-  if (month < 28) return { phase: 'recovery' };
+  const cycle = month / totalMonths;
+  if (cycle < 0.15) return { phase: 'stable' };
+  if (cycle < 0.35) return { phase: 'bull' };
+  if (cycle < 0.55) return { phase: 'correction' };
+  if (cycle < 0.7) return { phase: 'bear' };
+  if (cycle < 0.85) return { phase: 'recovery' };
   return { phase: 'bull' };
 }
 
@@ -102,8 +95,10 @@ export function simulateMonth(
   currentValues: Record<AssetClass, number>,
   allocation: PortfolioAllocation,
   month: number,
+  events?: MarketEvent[],
+  totalMonths: number = 36,
 ): MonthSnapshot {
-  const { phase, event } = getPhaseForMonth(month);
+  const { phase, event } = getPhaseForMonth(month, events || [], totalMonths);
   const returns: Record<string, number> = {};
   const assetValues: Record<string, number> = {};
   let portfolioValue = 0;
@@ -154,6 +149,7 @@ export function runFullSimulation(
 ): MonthSnapshot[] {
   const history: MonthSnapshot[] = [];
   let currentValues = initializePortfolio(allocation, capital);
+  const events = randomizeEventMonths(EVENT_TEMPLATES, totalMonths);
 
   // Month 0 snapshot
   let portfolioValue = 0;
@@ -168,7 +164,7 @@ export function runFullSimulation(
   });
 
   for (let m = 1; m <= totalMonths; m++) {
-    const snapshot = simulateMonth(currentValues, allocation, m);
+    const snapshot = simulateMonth(currentValues, allocation, m, events, totalMonths);
     history.push(snapshot);
     currentValues = { ...snapshot.assetValues };
   }
@@ -274,5 +270,5 @@ export function calculateScore(
 }
 
 export function getMarketEvents(): MarketEvent[] {
-  return MARKET_SCENARIOS;
+  return randomizeEventMonths(EVENT_TEMPLATES, 36);
 }
